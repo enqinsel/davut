@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, FolderOpen, RefreshCw, Square, Trash2, Volume2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Download, FolderOpen, Headphones, Pause, Play, RefreshCw, RotateCcw, RotateCw, Square, Trash2, Volume2, VolumeX } from "lucide-react";
 import { sameRecordingIdentity, validArchiveRecording } from "@/lib/archive";
 import type { PhoneRecording } from "@/lib/phone/recording-types";
 
@@ -89,6 +89,83 @@ export function useRecordingLibrary() {
 }
 export type RecordingLibrary = ReturnType<typeof useRecordingLibrary>;
 
+function playerTime(seconds: number) {
+  const whole = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  return `${Math.floor(whole / 60).toString().padStart(2, "0")}:${(whole % 60).toString().padStart(2, "0")}`;
+}
+
+/** Native media events are the only source of playback progress and play state. */
+function RecordingPlayer({ onAudioReady, src, durationHint, format, channels, onError }: {
+  onAudioReady: (element: HTMLAudioElement | null) => void; src: string; durationHint: number | null;
+  format: string; channels: number | null; onError: (message: string) => void;
+}) {
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [mediaDuration, setMediaDuration] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const audio = useRef<HTMLAudioElement>(null);
+  const attachAudio = useCallback((element: HTMLAudioElement | null) => {
+    audio.current = element;
+    onAudioReady(element);
+  }, [onAudioReady]);
+  const duration = mediaDuration || durationHint || 0;
+  const progress = duration > 0 ? Math.min(100, position / duration * 100) : 0;
+
+  async function togglePlayback() {
+    if (!audio.current) return;
+    if (!audio.current.paused) { audio.current.pause(); return; }
+    try { await audio.current.play(); }
+    catch { onError("Ses kaydı başlatılamadı. Ses dosyasını ve telefon sunucusunu kontrol edip yeniden deneyin."); }
+  }
+  function seek(seconds: number) {
+    const element = audio.current;
+    if (!element || !Number.isFinite(element.duration)) return;
+    element.currentTime = Math.max(0, Math.min(element.duration, seconds));
+    // Keep the controlled slider in sync before the browser's change event;
+    // waiting for timeupdate can restore the previous value during keyboard seek.
+    setPosition(element.currentTime);
+  }
+  function readDuration() {
+    if (audio.current && Number.isFinite(audio.current.duration)) setMediaDuration(audio.current.duration);
+  }
+  function readVolume() {
+    if (audio.current) { setVolume(audio.current.volume); setMuted(audio.current.muted); }
+  }
+  function toggleMute() {
+    const element = audio.current;
+    if (!element) return;
+    if (element.volume === 0) { element.volume = 0.5; element.muted = false; }
+    else element.muted = !element.muted;
+    readVolume();
+  }
+  function changeVolume(value: number) {
+    const element = audio.current;
+    if (element) { element.volume = value; element.muted = false; readVolume(); }
+  }
+  return <div className={`recording-player ${playing ? "is-playing" : ""}`}>
+    <audio ref={attachAudio} className="recording-native-audio" controls preload="none" src={src} aria-label="Görüşmenin ses kaydı" aria-hidden="true" tabIndex={-1}
+      onLoadedMetadata={readDuration} onDurationChange={readDuration}
+      onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
+      onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+      onVolumeChange={readVolume}
+      onError={() => onError("Ses dosyası oynatılamadı veya dosya bulunamadı. Telefon sunucusunu kontrol edip kayıt durumunu yenileyin.")} />
+    <div className="recording-player-main">
+      <button type="button" className="recording-play" onClick={() => void togglePlayback()} aria-label={playing ? "Ses kaydını duraklat" : "Ses kaydını oynat"}>{playing ? <Pause size={22} fill="currentColor" aria-hidden="true" /> : <Play size={22} fill="currentColor" aria-hidden="true" />}</button>
+      <div className="recording-player-description"><strong>{playing ? "Ses kaydı oynatılıyor" : "Görüşme kaydı"}</strong><span>{format.toUpperCase()}{channels !== null ? ` · ${channels} kanal` : ""}</span></div>
+      <Headphones className="recording-player-icon" size={24} strokeWidth={1.4} aria-hidden="true" />
+    </div>
+    <div className="recording-timeline">
+      <input type="range" className="recording-progress" aria-label="Ses kaydı konumu" aria-valuetext={`${playerTime(position)} / ${playerTime(duration)}`} min={0} max={duration || 1} step={0.1} value={Math.min(position, duration)} disabled={!mediaDuration} onChange={(event) => seek(Number(event.currentTarget.value))} style={{ "--recording-progress": `${progress}%` } as CSSProperties} />
+      <div className="recording-player-time"><span>{playerTime(position)}</span><span>{duration > 0 ? playerTime(duration) : "Süre bekleniyor"}</span></div>
+    </div>
+    <div className="recording-player-bottom">
+      <div className="recording-seek"><button type="button" className="text-button" onClick={() => seek((audio.current?.currentTime ?? 0) - 10)}><RotateCcw size={16} aria-hidden="true" />10 sn geri</button><button type="button" className="text-button" onClick={() => seek((audio.current?.currentTime ?? 0) + 10)}><RotateCw size={16} aria-hidden="true" />10 sn ileri</button></div>
+      <div className="recording-volume"><button type="button" className="recording-icon-button" aria-label={muted || volume === 0 ? "Kayıt sesini aç" : "Kayıt sesini kapat"} aria-pressed={muted || volume === 0} onClick={toggleMute}>{muted || volume === 0 ? <VolumeX size={18} aria-hidden="true" /> : <Volume2 size={18} aria-hidden="true" />}</button><input type="range" aria-label="Kayıt ses düzeyi" min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => changeVolume(Number(event.currentTarget.value))} /></div>
+    </div>
+  </div>;
+}
+
 export function RecordingControls({ recording, library, live = false, onChange }: {
   recording?: PhoneRecording; library: RecordingLibrary; live?: boolean; onChange?: () => void;
 }) {
@@ -96,6 +173,7 @@ export function RecordingControls({ recording, library, live = false, onChange }
   const [busy, setBusy] = useState(false);
   const [autoRefreshEnded, setAutoRefreshEnded] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
+  const attachAudio = useCallback((element: HTMLAudioElement | null) => { audio.current = element; }, []);
   const selected = recording && library.recordings.find((item) => sameRecordingIdentity(recording, item) && item.updatedAt >= recording.updatedAt);
   const current = selected ?? recording;
   const sessionId = current?.sessionId;
@@ -165,28 +243,28 @@ export function RecordingControls({ recording, library, live = false, onChange }
   const canStop = !current.stopped && ["requested", "in-progress", "error"].includes(current.status);
   const canDelete = !["deleted", "absent"].includes(current.status);
   return <section className={`recording-card ${live ? "live-recording" : ""}`} aria-label={live ? "Aktif telefon ses kaydı" : "Arşiv ses kaydı"}>
-    <h3><Volume2 size={18} aria-hidden="true" /> Telefon ses kaydı</h3>
+    <h3><Volume2 size={18} aria-hidden="true" /> {live ? "Ses kaydı" : "Telefon ses kaydı"}</h3>
     <p className={`recording-status ${current.status}`} role="status">{current.status === "deleted" && local ? "Ses kaydı Mac’ten silindi" : labels[current.status]}{current.stopped && current.status !== "deleted" ? " · Kayıt durduruldu" : ""}</p>
     {current.error && <p className="field-error" role="alert">{current.error}</p>}
-    {local && <p className="archive-notice">Mac’te yerel kayıt · Documents/Davut/Kayitlar</p>}
     {current.partial && <p className="archive-notice">Kısmi kayıt: görüşme veya kayıt bağlantısı kesildi; yalnızca kurtarılan sesler bulunabilir.</p>}
     {current.warning && <p className="archive-notice" role="status">{current.warning}</p>}
     {local && current.format === "wav" && <p className="archive-notice">MP3 oluşturulamadı; WAV kaydı korundu. WAV biçiminde dinleyebilir ve indirebilirsiniz.</p>}
-    {playable && <>
-      <audio key={`${current.fileId ?? current.recordingSid}-${current.format ?? "mp3"}`} ref={audio} controls preload="none" src={mediaUrl} aria-label="Görüşmenin ses kaydı" onError={() => setError("Ses dosyası oynatılamadı veya dosya bulunamadı. Telefon sunucusunu kontrol edip kayıt durumunu yenileyin.")} />
-      <div className="recording-seek"><button type="button" className="text-button" onClick={() => { if (audio.current) audio.current.currentTime = Math.max(0, audio.current.currentTime - 10); }}>10 sn geri</button><button type="button" className="text-button" onClick={() => { if (audio.current && Number.isFinite(audio.current.duration)) audio.current.currentTime = Math.min(audio.current.duration, audio.current.currentTime + 10); }}>10 sn ileri</button></div>
-    </>}
-    <p className="archive-notice">Süre: {current.durationSeconds === null ? "Henüz bildirilmedi" : `${Math.floor(current.durationSeconds / 60)} dk ${Math.floor(current.durationSeconds % 60)} sn`}{current.channels !== null && ` · ${current.channels} kanal`}</p>
-    {!local && <p className="archive-notice">Eski Twilio kaydının tahmini ek maliyeti: {current.estimatedCostUsd == null ? "Hesaplanamadı; süre veya tarife bekleniyor" : `${money.format(current.estimatedCostUsd)} USD`}. Depolama ve vergiler hariçtir; fatura değildir.</p>}
-    {local && <p className="archive-notice">Sol kanal görüşülen kişi, sağ kanal Davut. Davut kanalı, Twilio’ya gönderilen çıkıştan üretilir; hatta gerçekten duyulan sesle her koşulda birebir aynı olmayabilir. İndirilen kopya otomatik kayıt dosyasından bağımsızdır.</p>}
+    {playable && <RecordingPlayer key={`${current.fileId ?? current.recordingSid}-${current.format ?? "mp3"}`} onAudioReady={attachAudio} src={mediaUrl} durationHint={current.durationSeconds} format={current.format ?? "mp3"} channels={current.channels} onError={setError} />}
     <div className="recording-actions">
       {playable && <button type="button" className="secondary-button" disabled={busy} onClick={() => void downloadRecording()}><Download size={15} aria-hidden="true" /> {local && current.format === "wav" ? "WAV İndir" : "MP3 İndir"}</button>}
-      {local && <button type="button" className="secondary-button" disabled={busy} onClick={() => void act("open-folder")}><FolderOpen size={15} aria-hidden="true" /> Mac’teki Kayıt Klasörünü Aç</button>}
-      {current.status !== "deleted" && <button type="button" className="text-button" disabled={busy} onClick={() => void act("refresh")}><RefreshCw size={15} aria-hidden="true" /> Kayıt Durumunu Yenile</button>}
-      {canStop && <button type="button" className="secondary-button" disabled={busy} onClick={() => void act("stop")}><Square size={15} aria-hidden="true" /> Ses Kaydını Durdur</button>}
-      {canDelete && <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void act("delete")}><Trash2 size={15} aria-hidden="true" /> {canStop ? "Durdur ve Ses Kaydını Sil" : "Ses Kaydını Sil"}</button>}
+      {current.status !== "deleted" && <button type="button" className="text-button" aria-label="Kayıt Durumunu Yenile" disabled={busy} onClick={() => void act("refresh")}><RefreshCw size={15} aria-hidden="true" /> Yenile</button>}
+      {canStop && <button type="button" className="secondary-button" aria-label="Ses Kaydını Durdur" disabled={busy} onClick={() => void act("stop")}><Square size={15} aria-hidden="true" /> {live ? "Durdur" : "Ses Kaydını Durdur"}</button>}
+      {canDelete && <button type="button" className="text-button danger-text" aria-label={canStop ? "Durdur ve Ses Kaydını Sil" : "Ses Kaydını Sil"} disabled={busy} onClick={() => void act("delete")}><Trash2 size={15} aria-hidden="true" /> {canStop ? "Durdur ve Sil" : "Kaydı Sil"}</button>}
     </div>
     {autoRefreshEnded && preparing && <p className="archive-notice">Kayıt hâlâ hazırlanıyor olabilir. Durumu düğmeyle yeniden kontrol edebilirsiniz.</p>}
     {error && <p className="field-error" role="alert">{error}</p>}
+    <details className="recording-more">
+      <summary>Kayıt ayrıntıları ve dosya işlemleri</summary>
+      <p className="archive-notice">Süre: {current.durationSeconds === null ? "Henüz bildirilmedi" : `${Math.floor(current.durationSeconds / 60)} dk ${Math.floor(current.durationSeconds % 60)} sn`}{current.channels !== null && ` · ${current.channels} kanal`}</p>
+      {local && <p className="archive-notice">Mac’te yerel kayıt · Documents/Davut/Kayitlar</p>}
+      {!local && <p className="archive-notice">Eski Twilio kaydının tahmini ek maliyeti: {current.estimatedCostUsd == null ? "Hesaplanamadı; süre veya tarife bekleniyor" : `${money.format(current.estimatedCostUsd)} USD`}. Depolama ve vergiler hariçtir; fatura değildir.</p>}
+      {local && <p className="archive-notice">Sol kanal görüşülen kişi, sağ kanal Davut. Davut kanalı, Twilio’ya gönderilen çıkıştan üretilir; hatta gerçekten duyulan sesle her koşulda birebir aynı olmayabilir. İndirilen kopya otomatik kayıt dosyasından bağımsızdır.</p>}
+      {local && <button type="button" className="secondary-button" disabled={busy} onClick={() => void act("open-folder")}><FolderOpen size={15} aria-hidden="true" /> Mac’teki Kayıt Klasörünü Aç</button>}
+    </details>
   </section>;
 }

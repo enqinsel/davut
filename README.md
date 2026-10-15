@@ -177,9 +177,12 @@ npm run build
 npm run test:browser
 npm run test:browser:phone
 npm run test:browser:recording
+npm run test:browser:redesign
 ```
 
 Kayıt tarayıcı testleri sentetik stereo sesi çalışma sırasında FFmpeg ile bellekte üretir. Bu test için yerel FFmpeg kurulmuş olmalıdır; repoda ses dosyası veya gerçek görüşme kaydı bulunmaz.
+
+Arayüz testleri 1440, 768 ve 390 px genişliklerde konuşma akışını, maliyet alanlarını, operatör yönlendirmelerini ve ses oynatıcısını kontrol eder. API istekleri simüle edilir, gerçek arama başlatılmaz; ekran görüntüleri Git dışında tutulan `output/redesign/` klasörüne yazılır.
 
 Browser integration tests use **simulated** media/WebRTC and API events, never a real microphone or API key. Passing them does not verify real Turkish speech, headset behavior, API access or charges; use the manual procedure above.
 

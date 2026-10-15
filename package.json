@@ -17,7 +17,8 @@
     "phone:diagnostics": "node --import tsx scripts/phone-diagnostics.ts",
     "measure:phone-polling": "node --import tsx scripts/measure-phone-polling.ts",
     "test:browser:phone": "node scripts/verify-phone-browser.mjs",
-    "test:browser:recording": "node scripts/verify-recording-browser.mjs"
+    "test:browser:recording": "node scripts/verify-recording-browser.mjs",
+    "test:browser:redesign": "node scripts/verify-redesign-browser.mjs"
   },
   "dependencies": {
     "@fontsource/montserrat": "5.3.0",

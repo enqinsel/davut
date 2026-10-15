@@ -64,14 +64,22 @@ async function setup(page, options = {}) {
     return route.fulfill({ json: { config: state.config, session: state.session } });
   });
   await page.goto(baseURL);
-  await expect(page.getByText("Twilio ayarları hazır · arama öncesinde onay istenir")).toBeVisible();
+  if (state.session) await expect(page.locator(".status-name")).toBeVisible();
+  else await expect(page.getByText("Twilio hazır · arama onayla başlar")).toBeVisible();
   return state;
 }
 async function fillPhone(page) {
   await page.getByRole("button", { name: "Telefon", exact: true }).click();
-  await page.getByLabel("Davut kiminle konuşacak?").fill("Deniz");
+  await page.getByLabel("Görüşülecek kişi", { exact: true }).fill("Deniz");
   await page.locator("#phone").fill("+90 532 123 45 67");
   await page.locator("#mission").fill("Gününü sor ve hafta sonu planları hakkında sohbet et.");
+}
+async function reveal(locator) {
+  let closed = locator.locator("xpath=ancestor::details[not(@open)]");
+  while (await closed.count()) {
+    await closed.first().locator(":scope > summary").click();
+    closed = locator.locator("xpath=ancestor::details[not(@open)]");
+  }
 }
 async function startPhone(page) {
   await fillPhone(page);
@@ -102,7 +110,8 @@ await test("explicit idle settings refresh replaces a stale allowlist without di
   const state = await setup(page);
   await fillPhone(page);
   const dial = page.getByRole("button", { name: "Telefonla Ara", exact: true });
-  const refresh = page.getByRole("button", { name: "Telefon ayarlarını yenile", exact: true });
+  const refresh = page.getByRole("button", { name: "Telefon ayarlarını yenile", exact: true, includeHidden: true });
+  await reveal(refresh);
   const denied = page.getByText("Bu numara izin verilen test numaraları arasında değil.");
   let confirmations = 0;
   page.on("dialog", (dialog) => { confirmations++; return dialog.dismiss(); });
@@ -165,6 +174,7 @@ await test("phone call statuses, transcripts, commands, costs, hangup and archiv
   assert.equal(state.actions.filter((a) => a.action === "start").length, 1);
   assert.equal(state.actions[0].confirmed, true);
   assert.match(state.actions[0].requestId, /^[0-9a-f-]{36}$/);
+  await reveal(page.locator("#person-name"));
   await expect(page.getByRole("button", { name: "Tarayıcı", exact: true })).toBeDisabled();
   state.session.phone.phase = "ringing";
   await expect(page.locator(".status-name")).toHaveText("Çalıyor");
@@ -173,8 +183,8 @@ await test("phone call statuses, transcripts, commands, costs, hangup and archiv
   state.session.phone.phase = "speaking"; state.session.greetingStatus = "output-observed"; state.session.usageSeconds = 30; state.session.phone.twilioDurationSeconds = 30; state.session.phone.twilioEstimatedCostUsd = 0.204;
   state.session.transcripts = [{ id: "d", speaker: "davut", text: "Merhaba, ben Davut. Yapay zekâ asistanıyım.", startMs: 0, endMs: 2000 }, { id: "p", speaker: "interlocutor", text: "Merhaba Davut, nasılsın?", startMs: 2200, endMs: 3500 }];
   await expect(page.locator(".status-name")).toHaveText("Görüşme sürüyor");
-  await expect(page.locator(".transcript-lane.davut")).toContainText("Yapay zekâ asistanıyım");
-  await expect(page.locator(".transcript-lane.interlocutor")).toContainText("Merhaba Davut, nasılsın?");
+  await expect(page.locator(".transcript-entry.davut")).toContainText("Yapay zekâ asistanıyım");
+  await expect(page.locator(".transcript-entry.interlocutor")).toContainText("Merhaba Davut, nasılsın?");
   await expect(page.locator(".cost-metric")).toContainText("0,0250");
   await expect(page.getByTestId("twilio-estimate")).toHaveText("0,2040 USD");
   await page.locator("#instruction").fill("Basketbol hakkında sohbet et."); await page.getByRole("button", { name: "Gönder", exact: true }).click();
@@ -186,7 +196,7 @@ await test("phone call statuses, transcripts, commands, costs, hangup and archiv
   const record = await page.evaluate(() => JSON.parse(localStorage.getItem("davut.conversation-archive.v1")).records[0]);
   assert.equal(record.sessionType, "phone"); assert.equal(record.transcripts.length, 2); assert.equal(record.phone.twilioEstimatedCostUsd, 0.204);
   assert.equal(await page.evaluate(() => window.__phoneMicrophoneRequests), 0);
-  await expect(page.locator(".transcript-lane.davut")).not.toContainText("Yapay zekâ asistanıyım");
+  await expect(page.locator(".transcript-grid")).not.toContainText("Yapay zekâ asistanıyım");
 });
 
 await test("refresh recovers call; sync loss retains state; hangup can be retried", async (page) => {
@@ -248,7 +258,7 @@ await test("idle stops GETs; focus discovers a call; hidden polling pauses and v
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect(page.locator(".transcript-lane.interlocutor")).toContainText("Panel yeniden açılınca bu cümle görünsün.");
+  await expect(page.locator(".transcript-entry.interlocutor")).toContainText("Panel yeniden açılınca bu cümle görünsün.");
   assert.equal(state.actions.length, 0);
   assert.equal(await page.evaluate(() => window.__phoneMicrophoneRequests), 0);
 });

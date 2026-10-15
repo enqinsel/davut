@@ -92,7 +92,8 @@ async function setup(page, options = {}) {
     return route.continue();
   });
   await page.goto(baseURL);
-  await expect(page.getByText("Twilio ayarları hazır · arama öncesinde onay istenir")).toBeVisible();
+  if (options.session) await expect(page.locator(".status-name")).toHaveText("Görüşme sürüyor");
+  else await expect(page.getByText("Twilio hazır · arama onayla başlar")).toBeVisible();
   return state;
 }
 async function fill(page) {
@@ -216,6 +217,7 @@ await test("local WAV fallback, interrupted recording and folder action are visi
   const download = page.waitForEvent("download"); await page.getByRole("button", { name: "WAV İndir", exact: true }).click();
   const downloaded = await download; assert.equal(await downloaded.failure(), null); assert.match(downloaded.suggestedFilename(), /\.wav$/); assert.equal(new URL(downloaded.url()).origin, new URL(baseURL).origin); assert.deepEqual(await readFile(await downloaded.path()), syntheticWav);
   assert.ok(state.mediaReads.some((request) => request.method === "HEAD" && request.query.download === "1" && request.query.format === "wav")); assert.ok(state.mediaReads.some((request) => request.method === "GET" && request.query.download === "1" && request.query.format === "wav"));
+  await page.locator("#archive-detail .recording-more > summary").click();
   await page.getByRole("button", { name: "Mac’teki Kayıt Klasörünü Aç", exact: true }).click();
   assert.deepEqual(state.actions.at(-1), { action: "open-folder", sessionId: id });
   assert.equal(state.phoneActions.length, 0);

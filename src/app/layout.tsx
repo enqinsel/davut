@@ -8,6 +8,8 @@ import "@fontsource/montserrat/latin-ext-500.css";
 import "@fontsource/montserrat/latin-ext-600.css";
 import "@fontsource/montserrat/latin-ext-700.css";
 import "./globals.css";
+import "@/components/dashboard-presentation.css";
+import "@/components/archive-recording.css";
 
 export const metadata: Metadata = {
   title: "Davut — Kontrol Merkezi",

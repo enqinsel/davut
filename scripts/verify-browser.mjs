@@ -236,6 +236,14 @@ async function openArchive(page) {
   }
 }
 
+async function reveal(locator) {
+  let closed = locator.locator("xpath=ancestor::details[not(@open)]");
+  while (await closed.count()) {
+    await closed.first().locator(":scope > summary").click();
+    closed = locator.locator("xpath=ancestor::details[not(@open)]");
+  }
+}
+
 async function finishConversation(page, id = "finished_test", seconds = 18) {
   await page.getByRole("button", { name: "Görüşmeyi Bitir", exact: true }).click();
   await emit(page, { type: "session.closed", event_id: id, reason: "close_requested", usage: { seconds } });
@@ -350,7 +358,7 @@ async function assertReadability(page, viewport, state) {
   assert.ok(report.scrollWidth <= report.viewportWidth, `${viewport.width}px ${state}: no horizontal page overflow (${report.scrollWidth}px)`);
   assert.ok(report.headings.every(({ tag, size }) => tag === "H1" ? size >= 28 && size <= 32 : size >= 17 && size <= 20), "Headings must follow the requested type hierarchy");
   if (viewport.width === 1440) {
-    assert.ok(report.mainWidth >= 1300, `Desktop content should use available width, received ${report.mainWidth}px`);
+    assert.ok(report.mainWidth >= 1250, `Desktop content should use available width inside the application frame, received ${report.mainWidth}px`);
     assert.ok(report.setupWidth >= 300, `Desktop mission panel must be comfortably readable, received ${report.setupWidth}px`);
     assert.ok(report.conversationWidth >= 540, "Three-column layout must retain usable live conversation width");
     assert.ok(report.conversationWidth > report.setupWidth * 1.5, "Live conversation should receive more space than mission setup");
@@ -393,7 +401,7 @@ try {
     const requests = await setup(page, { key: false });
     await expect(page.locator(".workspace-footer")).toContainText("API anahtarı tanımlı değil");
     await expect(page.getByText("Twilio kurulumu gerekli", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /Telefonla Ara/ }).click();
+    await page.getByRole("button", { name: "Telefon", exact: true }).click();
     await expect(page.getByRole("button", { name: /Telefonla Ara/ })).toBeDisabled();
     await page.getByRole("button", { name: "Tarayıcı", exact: true }).click();
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -448,6 +456,7 @@ try {
     const requests = await setup(page);
     await expect(page.getByRole("combobox", { name: "Yönlendirme türü" })).toHaveValue("commentary");
     await page.getByRole("combobox", { name: "Yönlendirme türü" }).selectOption("instructions");
+    await reveal(page.locator("#microphone"));
     await page.locator("#microphone").selectOption("test-headset");
     await connectWithoutStarting(page);
     assert.equal(requests.length, 1);
@@ -478,13 +487,13 @@ try {
     await emit(page, { type: "session.output_transcript.delta", event_id: "output_first", delta: "Merhaba,", start_ms: 700, end_ms: 1200 });
     await emit(page, { type: "session.input_transcript.delta", event_id: "input_later", delta: " bugün", start_ms: 1300, end_ms: 1800 });
     await emit(page, { type: "session.output_transcript.delta", event_id: "output_second", delta: " ben Davut.", start_ms: 1200, end_ms: 1900 });
-    await expect(page.getByRole("region", { name: "Davut konuşma dökümü", exact: true })).toContainText("Merhaba, ben Davut.");
-    await expect(page.getByRole("region", { name: "Test Katılımcısı konuşma dökümü", exact: true })).toContainText("Merhaba bugün");
+    await expect.poll(async () => (await page.locator(".transcript-entry.davut p").allTextContents()).join("")).toBe("Merhaba, ben Davut.");
+    await expect.poll(async () => (await page.locator(".transcript-entry.interlocutor p").allTextContents()).join("")).toBe("Merhaba bugün");
     // Event replay must not duplicate a fragment or opening command.
     await emit(page, { type: "session.output_transcript.delta", event_id: "output_second", delta: " ben Davut.", start_ms: 1200, end_ms: 1900 });
     await emit(page, { type: "session.started", event_id: "started_duplicate", session: { id: "live_simulated_browser_test" } });
     assert.equal((await snapshot(page)).sent.length, 1);
-    assert.equal((await page.getByRole("region", { name: "Davut konuşma dökümü", exact: true }).textContent()).split("ben Davut.").length - 1, 1);
+    assert.equal((await page.locator(".transcript-entry.davut p").allTextContents()).join("").split("ben Davut.").length - 1, 1);
 
     await page.getByRole("button", { name: "Gönder", exact: true }).click();
     current = await snapshot(page);
@@ -564,6 +573,7 @@ try {
     await expect(page.locator(".status-name")).toHaveText("Hazır");
     await openArchive(page);
     await page.locator(".archive-record").first().click();
+    await reveal(page.locator(".archive-metadata"));
     await expect(page.locator("#archive-detail")).toContainText("doğrulanamadı");
     await expect(page.locator("#archive-detail")).toContainText("9");
     assert.equal((await snapshot(page)).tracks.at(-1).readyState, "ended");
@@ -574,6 +584,7 @@ try {
     await setup(page);
     await startLive(page);
     await emit(page, { type: "session.output_transcript.delta", event_id: "limit_opening_output", delta: "Selam!", start_ms: 0, end_ms: 1000 });
+    await reveal(page.locator("#limit"));
     await page.locator("#limit").fill("1");
     await page.clock.fastForward(60_100);
     await expect(page.locator(".status-name")).toHaveText("Sonlandırılıyor");
@@ -630,6 +641,7 @@ try {
     await page.getByRole("button", { name: "Tarayıcıda Test Et", exact: true }).click();
     await expect.poll(async () => (await snapshot(page)).peers.at(-1)?.channelState).toBe("open");
     await emit(page, { type: "session.started", event_id: "named_start", session: { id: "live_simulated_first" } });
+    await reveal(page.locator("#voice"));
     await expect(page.locator("#voice")).toBeDisabled();
     assert.equal(requests[0].voice, "meridian");
     const opening = (await snapshot(page)).sent[0];
@@ -691,6 +703,7 @@ try {
     await openArchive(page);
     await expect(page.locator(".archive-record")).toHaveCount(1);
     await page.locator(".archive-record").first().click();
+    await reveal(page.locator(".archive-transcript"));
     await expect(page.locator("#archive-detail")).toContainText(literal);
     assert.equal(await page.locator("#archive-detail img").count(), 0);
     assert.equal(await page.evaluate(() => window.__unsafeArchive), undefined);
@@ -774,6 +787,7 @@ try {
     await page.reload();
     await openArchive(page);
     await page.locator(".archive-record").first().click();
+    await reveal(page.locator(".archive-transcript"));
     await expect(page.locator("#archive-detail")).toContainText("Sayfa kapanmadan önce duyulan cümle.");
   });
 
@@ -882,6 +896,7 @@ try {
     const raw = await seedArchive(page, [archiveFixture("Eski kayıt", { participantName: "Engin", transcripts: parts })]);
     await openArchive(page);
     await page.locator(".archive-record").click();
+    await reveal(page.locator(".archive-transcript"));
     await expect(page.locator(".archived-fragment")).toHaveCount(3);
     await expect(page.locator(".archived-fragment").nth(0)).toContainText("Bu arada sen hangi futbol takımını tutuyorsun?");
     await expect(page.locator(".archived-fragment").nth(1)).toContainText("Bir saniye düşünüyorum...");
@@ -904,6 +919,7 @@ try {
     await expect(page.getByTestId("archive-count")).toHaveText("3 görüşme");
     await expect(page.getByTestId("archive-usage")).toHaveText("3 dk 0 sn");
     await expect(page.getByTestId("archive-cost")).toHaveText("0,2500 USD");
+    await reveal(page.locator(".usage-summary-warning"));
     await expect(page.locator("#usage-summary")).toContainText("API süresi eksik");
     await expect(page.locator("#usage-summary")).toContainText("maliyeti hesaplanamadı");
     await expect(page.locator("#usage-summary")).toContainText("son kullanım doğrulanamadı");
@@ -954,10 +970,12 @@ try {
       await page.setViewportSize(viewport);
       await setup(page);
       await expect(page.locator("html")).toHaveAttribute("lang", "tr");
-      await expect(page.getByRole("heading", { name: "Bir sohbet başlatalım." })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Davut Control Center", exact: true })).toBeVisible();
       await expect(page.getByText("Twilio kurulumu gerekli", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Kurulum yardımını göster" }).click();
       await page.locator(".workspace-footer summary").click();
+      await reveal(page.locator("#microphone"));
+      await reveal(page.getByTestId("archive-usage"));
       await assertReadability(page, viewport, "hazır ve yardım açık");
       await captureLayout(page, viewport);
 
@@ -988,6 +1006,8 @@ try {
       await expect(page.locator(".status-name")).toHaveText("Hazır");
       await openArchive(page);
       await page.locator(".archive-record").first().click();
+      await reveal(page.locator(".archive-transcript"));
+      await reveal(page.locator(".archive-metadata"));
       await assertReadability(page, viewport, "arşiv ve kayıt ayrıntısı");
       await captureLayout(page, viewport, "-archive");
     });

@@ -2,13 +2,13 @@
 
 :root {
   color-scheme: dark;
-  --bg: #101211;
-  --panel: #181b19;
-  --panel-deep: #121613;
-  --line: #343c33;
-  --ink: #eef1e9;
-  --muted: #b9c3b2;
-  --dim: #a6b29e;
+  --bg: #1d2521;
+  --panel: #252e29;
+  --panel-deep: #1e2621;
+  --line: #455148;
+  --ink: #f1f4ed;
+  --muted: #c0cabe;
+  --dim: #b3c0ae;
   --accent: #c0e589;
   --accent-dark: #25321f;
   --danger: #f1b8ad;
